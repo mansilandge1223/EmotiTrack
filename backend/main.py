@@ -9,9 +9,8 @@ from fastapi import FastAPI, File, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-app = FastAPI(title="EmotiTrack", version="0.1.0")
+app = FastAPI(title="EmotiTrack", version="0.2.0")
 
-# CORS — allow React frontend
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
@@ -19,15 +18,60 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# In-memory session store (good enough for demo)
 sessions: dict[str, dict] = {}
 
 UPLOAD_DIR = Path("data/uploads")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
+EMOTION_LABELS = ["neutral", "happy", "sad", "angry", "fearful", "disgusted", "surprised"]
+
+
+def _extract_emotion_timeline(video_path: str, interval_sec: float = 10.0) -> list[dict]:
+    """Sample frames at intervals and classify emotion using FER."""
+    import cv2
+    from fer.fer import FER
+
+    cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        return []
+
+    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    duration = total_frames / fps
+    detector = FER(mtcnn=False)
+
+    timeline = []
+    t = 0.0
+    while t < duration:
+        frame_idx = int(t * fps)
+        cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+        ret, frame = cap.read()
+        if not ret:
+            break
+
+        emotions = detector.detect_emotions(frame)
+        if emotions:
+            scores = emotions[0]["emotions"]
+            dominant = max(scores, key=scores.get)
+            timeline.append({
+                "time": round(t, 1),
+                "dominant_emotion": dominant,
+                "scores": {k: round(v, 3) for k, v in scores.items()},
+            })
+        else:
+            timeline.append({
+                "time": round(t, 1),
+                "dominant_emotion": "neutral",
+                "scores": {e: 0.0 for e in EMOTION_LABELS},
+            })
+        t += interval_sec
+
+    cap.release()
+    return timeline
+
 
 def _run_pipeline(session_id: str, video_path: str):
-    """Run the extraction pipeline in a background thread, updating status at each step."""
+    """Run the extraction pipeline in a background thread."""
     import logging
     logging.basicConfig(level=logging.WARNING)
 
@@ -130,6 +174,22 @@ def _run_pipeline(session_id: str, video_path: str):
                     "name": "Text", "count": 0, "status": "failed"
                 })
 
+        # Step 5: Emotion timeline
+        session["current_step"] = 5
+        session["step_label"] = "Detecting emotions across video timeline..."
+
+        emotion_timeline = []
+        try:
+            emotion_timeline = _extract_emotion_timeline(video_path)
+            session["steps_done"].append({
+                "name": "Emotion", "count": len(emotion_timeline), "status": "done"
+            })
+        except Exception as e:
+            session["warnings"].append(f"Emotion timeline error: {e}")
+            session["steps_done"].append({
+                "name": "Emotion", "count": 0, "status": "failed"
+            })
+
         # Clean up temp audio
         if audio_path:
             Path(audio_path).unlink(missing_ok=True)
@@ -140,9 +200,22 @@ def _run_pipeline(session_id: str, video_path: str):
         all_features.update(face_features)
         all_features.update(text_features)
 
+        # Step 6: Screening model prediction
+        session["current_step"] = 6
+        session["step_label"] = "Running screening model..."
+
+        screening = None
+        try:
+            from ml.fusion import predict_screening
+            screening = predict_screening(all_features)
+        except Exception as e:
+            session["warnings"].append(f"Screening model error: {e}")
+
         session["features"] = all_features
+        session["screening"] = screening
+        session["emotion_timeline"] = emotion_timeline
         session["status"] = "complete"
-        session["current_step"] = 5
+        session["current_step"] = 7
         session["step_label"] = "Done!"
         session["total_features"] = len(all_features)
 
@@ -165,24 +238,23 @@ async def upload_video(file: UploadFile = File(...)):
     session_id = str(uuid.uuid4())[:8]
     file_path = UPLOAD_DIR / f"{session_id}_{file.filename}"
 
-    # Save uploaded file
     with open(file_path, "wb") as f:
         shutil.copyfileobj(file.file, f)
 
-    # Initialize session
     sessions[session_id] = {
         "status": "processing",
         "current_step": 0,
-        "total_steps": 4,
+        "total_steps": 6,
         "step_label": "Starting pipeline...",
         "steps_done": [],
         "features": {},
+        "screening": None,
+        "emotion_timeline": [],
         "warnings": [],
         "total_features": 0,
         "filename": file.filename,
     }
 
-    # Run pipeline in background thread
     thread = threading.Thread(target=_run_pipeline, args=(session_id, str(file_path)))
     thread.start()
 
@@ -221,12 +293,10 @@ def get_results(session_id: str):
 
     features = s["features"]
 
-    # Group features by category
     audio = {k: v for k, v in features.items() if k.startswith("audio_")}
     face = {k: v for k, v in features.items() if k.startswith("face_")}
     text = {k: v for k, v in features.items() if k.startswith("text_")}
 
-    # Build summary
     summary = {
         "face_detected": f"{features.get('face_detection_rate', 0) * 100:.0f}%",
         "blink_rate": f"{features.get('face_blink_rate_per_min', 0):.0f}/min",
@@ -246,6 +316,8 @@ def get_results(session_id: str):
         "filename": s["filename"],
         "total_features": len(features),
         "summary": summary,
+        "screening": s["screening"],
+        "emotion_timeline": s["emotion_timeline"],
         "audio_features": audio,
         "face_features": face,
         "text_features": text,

@@ -18,5 +18,8 @@ frontend/build/
 data/models/*.pkl
 data/models/*.joblib
 data/models/*.task
+data/models/plots/
 data/transcripts/*.json
 data/uploads/
+# DAIC-WOZ derived data: participant IDs + PHQ-8 labels (licence forbids redistribution)
+data/features/daic_*.csv

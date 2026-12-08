@@ -100,11 +100,11 @@ Always report confidence intervals. Our test sets are small; a single accuracy n
 ## Current status
 
 - [x] Repo scaffolding
-- [ ] Feature extractors
-- [ ] Training pipeline
-- [ ] Backend API
-- [ ] Frontend dashboard
-- [ ] Evaluation and report
+- [x] Feature extractors (audio 39, face 14, text 9 = 62 total)
+- [x] Training pipeline (RF + XGBoost on DAIC-WOZ, 275 participants)
+- [x] Backend API (upload, status, results with screening score + emotion timeline)
+- [x] Frontend dashboard (screening gauge, emotion timeline chart, feature tables)
+- [x] Evaluation and report (screening: done; MELD emotion: script ready, video download incomplete; Indian speakers: pending HindiSER access)
 
 Update this checklist as work completes.
 

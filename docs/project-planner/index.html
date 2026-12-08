@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Project DocMap — Documentation & Mind Map</title>
+  <meta name="description" content="Interactive project documentation, mind map and progress tracker. Runs entirely in the browser; data is stored in localStorage.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='7' fill='%237c8cff'/%3E%3Ccircle cx='4' cy='6' r='3' fill='%235ec8f2'/%3E%3Ccircle cx='28' cy='8' r='3' fill='%234fd1a5'/%3E%3Ccircle cx='27' cy='27' r='3' fill='%23f2b84b'/%3E%3Ccircle cx='5' cy='26' r='3' fill='%23f2786b'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <button class="icon-btn" data-action="toggle-sidebar" title="Toggle sidebar" aria-label="Toggle sidebar">☰</button>
+    <div class="brand">
+      <span class="logo" aria-hidden="true">◎</span>
+      <div class="brand-text"><span class="app-name">Project DocMap</span><span id="project-name" class="project-name" title="Project title — edit it on the root node"></span></div>
+      <span id="ws-badge"></span>
+    </div>
+    <div class="search">
+      <span class="search-icon" aria-hidden="true">⌕</span>
+      <input id="search" type="search" placeholder="Search everything…  (Ctrl+K)" autocomplete="off" aria-label="Search all project information">
+      <div id="search-results" class="search-results" hidden></div>
+    </div>
+    <div class="tb-group" role="group" aria-label="Zoom">
+      <button class="icon-btn" data-action="zoom-out" title="Zoom out (−)">−</button>
+      <span id="zoom-level" class="zoom-level">100%</span>
+      <button class="icon-btn" data-action="zoom-in" title="Zoom in (+)">+</button>
+      <button class="icon-btn" data-action="fit" title="Fit to screen (0)">⤢</button>
+    </div>
+    <div class="tb-group" role="group" aria-label="History">
+      <button id="btn-undo" class="icon-btn" data-action="undo" title="Undo (Ctrl+Z)">↶</button>
+      <button id="btn-redo" class="icon-btn" data-action="redo" title="Redo (Ctrl+Y)">↷</button>
+    </div>
+    <div class="tb-group">
+      <button class="btn sm" data-action="import-json" title="Import project JSON">⬆ Import</button>
+      <div class="menu-wrap">
+        <button class="btn sm" data-action="menu-export" title="Export options">⬇ Export ▾</button>
+        <div id="menu-export" class="menu" hidden>
+          <button data-action="export-json">Project JSON (full backup)</button>
+          <button data-action="export-stories-csv">User stories — CSV</button>
+          <button data-action="export-svg">Mind map — SVG</button>
+          <button data-action="export-png">Mind map — PNG</button>
+          <button data-action="export-diagrams">All diagrams — SVG files</button>
+          <button data-action="report">Print-friendly report…</button>
+        </div>
+      </div>
+    </div>
+    <span id="save-status" class="save-status" title="Changes are auto-saved to this browser">Saved</span>
+    <button class="icon-btn" data-action="toggle-panel" title="Toggle details panel" aria-label="Toggle details panel">◨</button>
+  </header>
+
+  <nav class="sidebar" aria-label="Sections">
+    <div id="nav"></div>
+    <div class="sidebar-foot"><span class="muted tiny">Local-only · auto-saves</span></div>
+  </nav>
+  <div class="nav-scrim" data-action="toggle-sidebar"></div>
+
+  <main class="center">
+    <div id="crumbbar" class="crumbbar" aria-label="Breadcrumb"></div>
+    <div id="map-wrap" class="map-wrap">
+      <svg id="mm-svg" class="mm-svg" role="application" aria-label="Project mind map. Click nodes to select, drag to move, scroll to zoom."></svg>
+      <div class="map-toolbar">
+        <button class="btn sm" data-action="expand-all" title="Expand every branch">⊞ Expand all</button>
+        <button class="btn sm" data-action="collapse-all" title="Collapse to main branches">⊟ Collapse</button>
+        <button id="btn-links" class="btn sm toggle" title="Show every relationship as a dashed curve">⟷ All links</button>
+        <button class="btn sm" data-action="reset-layout" title="Undo manual dragging of nodes">↺ Auto layout</button>
+        <button class="btn sm" data-action="export-svg">⬇ SVG</button>
+        <button class="btn sm" data-action="export-png">⬇ PNG</button>
+        <span id="mm-matchinfo" class="muted small"></span>
+      </div>
+      <div class="map-legend">
+        <span><i class="dot status-NotStarted"></i>Not started</span><span><i class="dot status-InProgress"></i>In progress</span><span><i class="dot status-Completed"></i>Completed</span>
+        <span class="muted">· drag node to move · drag canvas to pan · scroll to zoom · dbl-click to rename · Tab add child</span>
+      </div>
+    </div>
+    <div id="view" class="view" tabindex="-1"></div>
+  </main>
+
+  <aside id="panel" class="panel" aria-label="Details">
+    <div class="panel-head"><span>Details</span><button class="icon-btn panel-close" data-action="close-panel" aria-label="Close details">×</button></div>
+    <div id="panel-body" class="panel-body"></div>
+  </aside>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <!-- Mermaid is bundled locally for offline use; diagrams.js falls back to the CDN, then to plain source text. -->
+  <script src="vendor/mermaid.min.js" defer></script>
+  <script src="js/schema.js" defer></script>
+  <script src="js/store.js" defer></script>
+  <script src="js/seed-emotitrack.js" defer></script>
+  <script src="js/diagrams.js" defer></script>
+  <script src="js/mindmap.js" defer></script>
+  <script src="js/views.js" defer></script>
+  <script src="js/io.js" defer></script>
+  <script src="js/panel.js" defer></script>
+  <script src="js/app.js" defer></script>
+</body>
+</html>

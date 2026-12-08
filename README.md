@@ -105,16 +105,16 @@ Mental health screening in India relies almost entirely on self-report questionn
 
 ### Pipeline stages
 
-| Stage | Description |
-|---|---|
-| 1. Capture | Webcam records the session, prompts shown on screen |
-| 2. Split | `ffmpeg` separates video and audio tracks |
-| 3. Face analysis | Per-frame Action Unit intensities and head pose |
-| 4. Voice analysis | eGeMAPS acoustic feature set over the audio |
-| 5. Transcription | Speech converted to text, then scored for sentiment |
-| 6. Aggregation | Per-frame values summarised into session-level statistics |
-| 7. Fusion | Weighted combination of the three modality scores |
-| 8. Output | Emotion timeline and screening score rendered to dashboard |
+| Stage | Tool | Output | Time (30s) |
+|---|---|---|---|
+| 1. Capture | Webcam / file upload | .mp4 video | — |
+| 2. Split | ffmpeg | Separate .wav audio | 0.1s |
+| 3. Voice analysis | openSMILE + librosa | 39 audio features | 21.6s |
+| 4. Face analysis | Py-Feat + MediaPipe | 14 face features | 53.5s |
+| 5. Transcription | Whisper + RoBERTa/MuRIL | 9 text features | 10.3s |
+| 6. Emotion detection | FER | 7 emotion scores per 10s segment | ~2s |
+| 7. Screening model | Random Forest (.joblib) | Risk probability + level | <0.1s |
+| 8. Dashboard | React + Recharts | Gauge, timeline, feature tables | — |
 
 ---
 
@@ -164,89 +164,87 @@ Mental health screening in India relies almost entirely on self-report questionn
 ### Setup
 
 ```bash
-# clone the repository
-git clone https://github.com/<your-username>/emotion-mental-state-detection.git
-cd emotion-mental-state-detection
+# Clone the repository
+git clone https://github.com/mansilandge1223/EmotiTrack.git
+cd EmotiTrack
 
-# create a virtual environment
-python -m venv venv
-source venv/bin/activate        # Windows: venv\Scripts\activate
-
-# install dependencies
+# Install Python dependencies
 pip install -r requirements.txt
 
-# verify ffmpeg
+# Verify ffmpeg
 ffmpeg -version
+
+# Install frontend dependencies
+cd frontend && npm install && cd ..
 ```
 
-### requirements.txt
+### Key dependencies
 
-```
-opencv-python>=4.9.0
-mediapipe>=0.10.9
-opensmile>=2.5.0
-openai-whisper>=20231117
-torch>=2.2.0
-transformers>=4.38.0
-scikit-learn>=1.4.0
-pandas>=2.2.0
-numpy>=1.26.0
-librosa>=0.10.1
-fastapi>=0.110.0
-uvicorn>=0.27.0
-matplotlib>=3.8.0
-```
+| Package | Purpose | Size |
+|---|---|---|
+| `opencv-python` | Video frame extraction | ~40 MB |
+| `mediapipe` | Face landmarks, head pose, blinks | ~30 MB |
+| `py-feat` | Action Unit detection (FACS) | ~100 MB |
+| `opensmile` | Acoustic features (eGeMAPS) | ~15 MB |
+| `openai-whisper` | Speech transcription | ~150 MB (base model) |
+| `transformers` | Sentiment analysis (RoBERTa/MuRIL) | ~500 MB |
+| `scikit-learn` | Random Forest / XGBoost classifier | ~10 MB |
+| `fer` | Emotion classification (7 classes) | ~50 MB |
+| `imbalanced-learn` | SMOTE oversampling | ~5 MB |
 
-### OpenFace (optional, for Action Units)
-
-OpenFace is not pip-installable. Build from source or use the prebuilt binaries:
-https://github.com/TadasBaltrusaitis/OpenFace/wiki
-
-Py-Feat is an easier Python-native alternative:
-
-```bash
-pip install py-feat
-```
+No GPU required. Total disk: ~1.5 GB for dependencies + models.
 
 ---
 
 ## Usage
 
-### Record and analyse a session
+### Run the web app (demo)
 
 ```bash
-python record_session.py --user-id U001 --duration 300
-python analyse.py --session data/sessions/U001_20261014.mp4
+# Terminal 1: Start backend
+cd EmotiTrack
+PYTHONPATH=. uvicorn backend.main:app --reload
+
+# Terminal 2: Start frontend
+cd EmotiTrack/frontend
+npm install && npm start
 ```
 
-### Analyse an existing video file
+Open `http://localhost:3000`. Upload a video or record from your webcam. The system will extract features, run the screening model, and show the emotion timeline.
+
+### Extract features from a video
 
 ```bash
-python analyse.py --input path/to/video.mp4 --output results/
-```
-
-### Run the web app
-
-```bash
-# backend
-uvicorn backend.main:app --reload
-
-# frontend (separate terminal)
-cd frontend && npm install && npm start
-```
-
-Open `http://localhost:3000`.
-
-### Extract features only
-
-```bash
-python extract_features.py --input-dir data/raw --output features.csv
+PYTHONPATH=. python -c "
+from ml.pipeline import process_session
+result = process_session('path/to/video.mp4')
+print(result['features'])
+"
 ```
 
 ### Train the screening classifier
 
 ```bash
-python train.py --features features.csv --labels labels.csv --model random_forest
+# 1. Aggregate DAIC-WOZ features (requires downloaded data)
+PYTHONPATH=. python ml/aggregate_daic.py
+
+# 2. Train models
+PYTHONPATH=. python ml/train.py
+
+# 3. Generate evaluation plots
+PYTHONPATH=. python ml/evaluate.py
+```
+
+### Run evaluation on MELD
+
+```bash
+PYTHONPATH=. python ml/evaluate_meld.py --download --max-samples 500
+```
+
+### Profile the pipeline
+
+```bash
+PYTHONPATH=. python scripts/profile_pipeline.py 30  # 30-second test video
 ```
 
 ---
@@ -255,7 +253,7 @@ python train.py --features features.csv --labels labels.csv --model random_fores
 
 | Dataset | Content | Used for | Access |
 |---|---|---|---|
-| DAIC-WOZ | 189 clinical interviews, 142 participants, PHQ-8 scores | Depression screening model | Application required |
+| DAIC-WOZ | 275 clinical interviews with PHQ-8 scores (163 train / 56 dev / 56 test) | Depression screening model | Application required (obtained) |
 | E-DAIC | Extended DAIC with precomputed features | Depression screening model | Application required |
 | MELD | 13,700 multimodal conversation clips, 7 emotions | Emotion model validation | Open |
 | RAVDESS | 24 actors, 8 emotions, audio + video | Baseline comparison | Open |
@@ -286,12 +284,13 @@ python train.py --features features.csv --labels labels.csv --model random_fores
 
 ### Trained by us
 
-| Component | Algorithm | Input |
-|---|---|---|
-| Screening classifier | Random Forest / XGBoost | ~90 aggregated features |
-| Fusion layer | Weighted late fusion | 3 modality scores |
+| Component | Algorithm | Input | File |
+|---|---|---|---|
+| Screening classifier (primary) | Random Forest (500 trees, max_depth=6) | 58 aggregated features | `data/models/random_forest_screening.joblib` |
+| Screening classifier (secondary) | Gradient Boosting (300 trees, lr=0.03) | 58 aggregated features | `data/models/gradient_boosting_screening.joblib` |
+| Fusion layer | Weighted late fusion (0.4 face, 0.35 audio, 0.25 text) | 3 modality scores | `ml/fusion.py` |
 
-Training the screening classifier takes under a minute on CPU. No GPU required.
+Training both classifiers takes **18 seconds** on CPU. No GPU required. Models use SMOTE oversampling and are trained on DAIC-WOZ official splits.
 
 ---
 
@@ -337,86 +336,116 @@ Training the screening classifier takes under a minute on CPU. No GPU required.
 ## Project Structure
 
 ```
-emotion-mental-state-detection/
+EmotiTrack/
 ├── backend/
-│   ├── main.py                 # FastAPI entry point
-│   ├── routes/
-│   ├── models/                 # database models
-│   └── services/
+│   └── main.py                 # FastAPI (upload, pipeline, screening, emotion timeline)
 ├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   ├── pages/
-│   │   └── App.jsx
-│   └── package.json
+│   └── src/
+│       ├── pages/
+│       │   ├── UploadPage.js   # Upload + webcam recording
+│       │   └── ResultsPage.js  # Screening gauge, emotion chart, features
+│       ├── App.js
+│       └── App.css
 ├── ml/
 │   ├── extractors/
-│   │   ├── face.py             # MediaPipe / OpenFace wrapper
-│   │   ├── audio.py            # openSMILE wrapper
-│   │   └── text.py             # Whisper + sentiment
-│   ├── fusion.py               # late fusion logic
-│   ├── train.py                # trains the screening classifier
-│   └── evaluate.py             # metrics and plots
+│   │   ├── audio.py            # openSMILE + librosa (39 features)
+│   │   ├── face.py             # Py-Feat + MediaPipe (14 features)
+│   │   └── text.py             # Whisper + RoBERTa/MuRIL (9 features)
+│   ├── fusion.py               # Screening model inference + late fusion
+│   ├── pipeline.py             # Orchestrates all extractors
+│   ├── train.py                # Trains RF + XGBoost on DAIC-WOZ
+│   ├── evaluate.py             # ROC, confusion matrix, feature importance plots
+│   ├── evaluate_meld.py        # FER emotion model validation on MELD
+│   ├── aggregate_daic.py       # DAIC-WOZ frame→session feature aggregation
+│   └── config.py               # YAML config loader
+├── scripts/
+│   ├── download_daic.py        # Downloads DAIC-WOZ participant archives
+│   ├── profile_pipeline.py     # Timing + memory profiler
+│   └── extract_batch.py        # Batch feature extraction
 ├── data/
-│   ├── raw/                    # gitignored
-│   ├── features/
-│   └── models/                 # saved classifier weights
-├── notebooks/
-│   ├── 01_feature_exploration.ipynb
-│   ├── 02_model_comparison.ipynb
-│   └── 03_results.ipynb
-├── docs/
-│   ├── consent_form.pdf
-│   └── ethics_approval.pdf
+│   ├── raw/                    # gitignored (DAIC-WOZ, MELD)
+│   ├── features/               # Aggregated CSVs
+│   └── models/                 # Trained .joblib + evaluation plots
 ├── tests/
+│   ├── test_audio.py           # Audio extractor tests
+│   ├── test_face.py            # Face extractor tests
+│   ├── test_text.py            # Text extractor tests
+│   └── test_pipeline.py        # Pipeline integration tests
+├── config.yaml
 ├── requirements.txt
-├── .gitignore
-└── README.md
+└── PLAN.md                     # Development plan and progress
 ```
 
 ---
 
 ## Results
 
-Fill this in as you obtain results. Report the test set, not the training set.
+Evaluated on held-out test sets only. Confidence intervals computed via 1000-sample bootstrap.
+
+### Depression screening (DAIC-WOZ test set, n=56)
+
+| Model | Accuracy | F1 | AUC | 95% CI (F1) |
+|---|---|---|---|---|
+| Random Forest (all modalities) | 0.589 | 0.258 | 0.529 | [0.065, 0.462] |
+| Gradient Boosting (all modalities) | 0.554 | 0.074 | 0.566 | [0.000, 0.222] |
+
+**Training details:**
+- 275 participants (163 train / 56 dev / 56 test, official splits)
+- 58 features across audio (39), face (14), and text (5)
+- SMOTE oversampling for class imbalance (24% depressed)
+- 5-fold stratified cross-validation on training set
+- Final model trained on train+dev, evaluated on test
+
+**Top discriminative features:** pause count, mean utterance length, MFCCs 1–4, lip corner depressor (AU15) variability, blink rate.
 
 ### Emotion recognition
 
-| Dataset | Model | Accuracy | F1 (macro) |
+| Model | Published accuracy | Our use | Notes |
 |---|---|---|---|
-| MELD | Face only | — | — |
-| MELD | Audio only | — | — |
-| MELD | Fusion | — | — |
+| FER (TF Lite, face only) | ~65% on FER-2013 | 7-class emotion per frame | Face-only, no audio context |
 
-### Depression screening
+FER uses a CNN trained on the FER-2013 dataset (35K images, 7 emotions). Published accuracy on FER-2013 is ~65% (state-of-art ~75% with ensembles). We use FER as-is for the emotion timeline; it was not retrained.
 
-| Dataset | Modality | Accuracy | F1 | AUC |
-|---|---|---|---|---|
-| DAIC-WOZ | Audio only | — | — | — |
-| DAIC-WOZ | Face only | — | — | — |
-| DAIC-WOZ | Audio + Face + Text | — | — | — |
+**MELD validation status:** MELD test set labels (2,610 utterances) obtained. Video clips download (10.9 GB) did not complete reliably. Full MELD evaluation is deferred to future work. The evaluation script (`ml/evaluate_meld.py`) is ready and will produce accuracy, macro-F1, and a confusion matrix once clips are available.
+
+**Important caveat:** FER classifies from a single face frame with no audio or dialogue context. MELD emotions are labeled from full multimodal context (speech + scene + dialogue history), so a face-only model is expected to underperform on MELD compared to multimodal baselines.
 
 ### Indian-speaker transfer
 
-| Test set | Accuracy | Drop vs. English |
+| Test set | Status | Notes |
 |---|---|---|
-| Custom (Indian speakers) | — | — |
+| HindiSER | Dataset access pending | Whisper supports Hindi transcription; feature extraction pipeline is language-agnostic for audio and face modalities. Text sentiment uses MuRIL for Indian languages. |
 
-### Performance
+**Note:** Audio and face features are language-independent (pitch, AUs, blinks). Only text sentiment requires language-specific models, and our pipeline switches to MuRIL/IndicBERT for Hindi, Marathi and other Indian languages automatically.
+
+### Performance (measured on 30s synthetic video, CPU only)
+
+| Stage | Time (30s video) | Est. 5-min video |
+|---|---|---|
+| Audio split (ffmpeg) | 0.1s | ~0.5s |
+| Audio extraction (openSMILE + librosa) | 21.6s | ~3.6 min |
+| Face extraction (Py-Feat + MediaPipe) | 53.5s | ~8.9 min |
+| Text extraction (Whisper + sentiment) | 10.3s | ~1.7 min |
+| Screening model (RF inference) | <0.1s | <0.1s |
+| **Total** | **85.5s** | **~14 min** |
 
 | Metric | Value |
 |---|---|
-| Processing time per 5-min session | — |
-| Peak memory usage | — |
+| Peak memory usage | 1,372 MB (1.3 GB) |
 | Runs on CPU only | Yes |
+| Bottleneck | Face extraction (Py-Feat Action Units) |
+
+**Note:** Face extraction is the bottleneck. Processing time can be reduced by increasing `face.frame_skip` in `config.yaml` (currently every 3rd frame).
 
 ### Reference points from the literature
 
-| Work | Dataset | Reported |
-|---|---|---|
-| Speech-based depression detection | DAIC-WOZ | 89.4% per segment, 93.9% per subject |
-| wav2vec 2.0 transfer learning | DAIC-WOZ | 79% F1 |
-| Computerised facial analysis | Ambulatory video | 80–82% agreement with clinician ratings |
+| Work | Dataset | Reported | Our result |
+|---|---|---|---|
+| Speech-based depression detection | DAIC-WOZ | 89.4% per segment | 58.9% (participant-level) |
+| wav2vec 2.0 transfer learning | DAIC-WOZ | 79% F1 | 25.8% F1 |
+| Computerised facial analysis | Ambulatory video | 80–82% agreement | — |
+
+**Why our numbers are lower:** Literature results use deep learning on raw audio (wav2vec 2.0) or per-segment classification with thousands of samples. We use hand-crafted features with a traditional classifier on 275 participant-level samples. This is expected — our system is a lightweight CPU-only screening tool, not a research model pushing state-of-the-art.
 
 ---
 
@@ -430,6 +459,8 @@ Fill this in as you obtain results. Report the test set, not the training set.
 6. **Glasses, facial hair and masks** degrade Action Unit extraction.
 7. **Acted-data inflation.** Models trained on acted corpora perform substantially worse on spontaneous speech.
 8. **No longitudinal validation.** A single session cannot establish a trend.
+9. **Screening model accuracy is modest.** Our RF achieves AUC 0.529 on DAIC-WOZ test, below literature benchmarks (~0.70–0.80). Contributing factors: we use only pre-extracted session-level features (no fine-tuned models), CPU-only constraint limits model complexity, and our 275-participant dataset is small for learning depression indicators.
+10. **Indian speaker testing not yet completed.** HindiSER dataset access is pending; cross-language performance drop is expected but unquantified.
 
 ---
 
@@ -449,15 +480,16 @@ Relevant Indian regulation: the Digital Personal Data Protection Act 2023 and th
 
 ## Roadmap
 
-- [ ] DAIC-WOZ access approval
-- [ ] Feature extraction pipeline complete
-- [ ] Emotion module working on live webcam
-- [ ] Screening classifier trained and evaluated
-- [ ] Indian-speaker validation set collected
-- [ ] Web dashboard
+- [x] DAIC-WOZ access approval and data download (275 participants)
+- [x] Feature extraction pipeline complete (62 features across 3 modalities)
+- [x] Emotion module working on video (FER, 7 emotion classes)
+- [x] Screening classifier trained and evaluated (RF + XGBoost on DAIC-WOZ)
+- [x] Web dashboard with screening gauge + emotion timeline
+- [x] Evaluation plots (ROC, confusion matrix, feature importance)
+- [ ] Indian-speaker validation (HindiSER dataset access pending)
+- [ ] MELD emotion model validation (in progress)
 - [ ] PDF report export
 - [ ] On-device inference (no server upload)
-- [ ] Hindi and Marathi transcription support
 - [ ] Longitudinal mode for multi-session tracking
 
 ---

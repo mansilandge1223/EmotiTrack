@@ -1,21 +1,36 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
+import {
+  AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend,
+} from "recharts";
 
 const API = "http://localhost:8000";
 
-const STEP_ICONS = ["🎬", "🔊", "👤", "💬", "✅"];
+const STEP_ICONS = ["🎬", "🔊", "👤", "💬", "🎭", "🧠", "✅"];
 const STEP_NAMES = [
   "Splitting video",
   "Audio extraction",
   "Face extraction",
   "Text extraction",
+  "Emotion detection",
+  "Screening model",
   "Complete",
 ];
+
+const EMOTION_COLORS = {
+  happy: "#22c55e",
+  sad: "#3b82f6",
+  angry: "#ef4444",
+  fearful: "#f59e0b",
+  disgusted: "#8b5cf6",
+  surprised: "#ec4899",
+  neutral: "#94a3b8",
+};
 
 const FEATURE_DESCRIPTIONS = {
   audio_pause_count: "Number of silent pauses",
   audio_pause_mean_duration: "Average pause length (seconds)",
-  audio_pause_to_speech_ratio: "Silence ÷ speech time",
+  audio_pause_to_speech_ratio: "Silence / speech time",
   audio_speech_duration: "Total speaking time (seconds)",
   audio_total_duration: "Recording length (seconds)",
   audio_speech_rate_wpm: "Words per minute",
@@ -65,12 +80,11 @@ function ProgressSection({ status }) {
       </div>
       <p className="step-label">{status.step_label}</p>
 
-      <div className="steps-grid">
-        {STEP_NAMES.slice(0, 4).map((name, i) => {
+      <div className="steps-grid steps-grid-6">
+        {STEP_NAMES.slice(0, 6).map((name, i) => {
           const stepNum = i + 1;
-          const isDone = status.steps_done?.find(
-            (s) => s.name === ["Split", "Audio", "Face", "Text"][i]
-          );
+          const stepNames = ["Split", "Audio", "Face", "Text", "Emotion", "Screening"];
+          const isDone = status.steps_done?.find((s) => s.name === stepNames[i]);
           const isActive = currentStep === stepNum;
           const isPending = currentStep < stepNum;
 
@@ -84,7 +98,9 @@ function ProgressSection({ status }) {
               <div className="step-icon">{STEP_ICONS[i]}</div>
               <div className="step-name">{name}</div>
               {isDone && (
-                <div className="step-count">{isDone.count} features</div>
+                <div className="step-count">
+                  {isDone.count} {isDone.name === "Emotion" ? "segments" : "features"}
+                </div>
               )}
               {isActive && <div className="step-spinner"></div>}
             </div>
@@ -95,13 +111,176 @@ function ProgressSection({ status }) {
   );
 }
 
+function ScreeningGauge({ screening }) {
+  if (!screening) return null;
+
+  const prob = screening.screening_probability;
+  const pct = Math.round(prob * 100);
+  const risk = screening.risk_level;
+
+  const riskColors = {
+    low: "#22c55e",
+    moderate: "#f59e0b",
+    elevated: "#ef4444",
+  };
+  const riskLabels = {
+    low: "Low Indicator",
+    moderate: "Moderate Indicator",
+    elevated: "Elevated Indicator",
+  };
+  const color = riskColors[risk] || "#94a3b8";
+  const angle = -90 + (prob * 180);
+
+  return (
+    <div className="screening-section">
+      <h2>Screening Indicator</h2>
+      <div className="screening-card">
+        <div className="gauge-container">
+          <svg viewBox="0 0 200 120" className="gauge-svg">
+            <path
+              d="M 20 100 A 80 80 0 0 1 180 100"
+              fill="none"
+              stroke="#eee8ff"
+              strokeWidth="16"
+              strokeLinecap="round"
+            />
+            <path
+              d="M 20 100 A 80 80 0 0 1 180 100"
+              fill="none"
+              stroke="url(#gaugeGradient)"
+              strokeWidth="16"
+              strokeLinecap="round"
+              strokeDasharray={`${prob * 251.3} 251.3`}
+            />
+            <defs>
+              <linearGradient id="gaugeGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#22c55e" />
+                <stop offset="50%" stopColor="#f59e0b" />
+                <stop offset="100%" stopColor="#ef4444" />
+              </linearGradient>
+            </defs>
+            <line
+              x1="100" y1="100"
+              x2={100 + 60 * Math.cos((angle * Math.PI) / 180)}
+              y2={100 + 60 * Math.sin((angle * Math.PI) / 180)}
+              stroke="#21183b"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+            />
+            <circle cx="100" cy="100" r="4" fill="#21183b" />
+          </svg>
+          <div className="gauge-value" style={{ color }}>{pct}%</div>
+          <div className="gauge-label" style={{ color }}>{riskLabels[risk]}</div>
+        </div>
+
+        {screening.top_features && screening.top_features.length > 0 && (
+          <div className="top-features">
+            <h4>Key Contributing Features</h4>
+            <div className="feature-bars">
+              {screening.top_features.slice(0, 5).map((f) => (
+                <div key={f.name} className="feature-bar-row">
+                  <span className="feature-bar-name">
+                    {f.name.replace(/^(audio_|face_|text_)/, "")}
+                  </span>
+                  <div className="feature-bar-track">
+                    <div
+                      className="feature-bar-fill"
+                      style={{
+                        width: `${Math.min(f.importance * 1000, 100)}%`,
+                        background: color,
+                      }}
+                    ></div>
+                  </div>
+                  <span className="feature-bar-val">{(f.importance * 100).toFixed(1)}%</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+      <p className="screening-disclaimer">
+        This is a screening indicator based on behavioral features, not a clinical diagnosis.
+        Please consult a qualified mental health professional for assessment.
+      </p>
+    </div>
+  );
+}
+
+function EmotionTimeline({ timeline }) {
+  if (!timeline || timeline.length === 0) return null;
+
+  const chartData = timeline.map((entry) => ({
+    time: `${Math.floor(entry.time / 60)}:${String(Math.floor(entry.time % 60)).padStart(2, "0")}`,
+    ...entry.scores,
+  }));
+
+  const emotionSummary = {};
+  timeline.forEach((entry) => {
+    const e = entry.dominant_emotion;
+    emotionSummary[e] = (emotionSummary[e] || 0) + 1;
+  });
+  const sortedEmotions = Object.entries(emotionSummary)
+    .sort((a, b) => b[1] - a[1]);
+  const totalSegments = timeline.length;
+
+  return (
+    <div className="emotion-section">
+      <h2>Emotion Timeline</h2>
+      <div className="emotion-card">
+        <div className="emotion-summary-row">
+          {sortedEmotions.map(([emotion, count]) => (
+            <div key={emotion} className="emotion-chip" style={{
+              borderColor: EMOTION_COLORS[emotion] || "#94a3b8",
+              background: (EMOTION_COLORS[emotion] || "#94a3b8") + "15",
+            }}>
+              <span className="emotion-dot" style={{
+                background: EMOTION_COLORS[emotion] || "#94a3b8",
+              }}></span>
+              {emotion} ({Math.round((count / totalSegments) * 100)}%)
+            </div>
+          ))}
+        </div>
+
+        <div className="emotion-chart">
+          <ResponsiveContainer width="100%" height={260}>
+            <AreaChart data={chartData}>
+              <XAxis dataKey="time" tick={{ fontSize: 11 }} />
+              <YAxis domain={[0, 1]} tick={{ fontSize: 11 }} />
+              <Tooltip
+                contentStyle={{
+                  background: "#fff",
+                  border: "1px solid #eee8ff",
+                  borderRadius: "8px",
+                  fontSize: "12px",
+                }}
+              />
+              <Legend wrapperStyle={{ fontSize: "12px" }} />
+              {Object.entries(EMOTION_COLORS).map(([emotion, color]) => (
+                <Area
+                  key={emotion}
+                  type="monotone"
+                  dataKey={emotion}
+                  stackId="1"
+                  stroke={color}
+                  fill={color}
+                  fillOpacity={0.6}
+                />
+              ))}
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function SummaryCards({ summary }) {
   return (
     <div className="summary-section">
-      <h2>Summary</h2>
+      <h2>Feature Summary</h2>
       <div className="summary-grid">
         <div className="summary-card face-card">
-          <h3>👤 Face</h3>
+          <h3>Face</h3>
           <div className="stat">
             <span className="stat-label">Detected</span>
             <span className="stat-value">{summary.face_detected}</span>
@@ -121,7 +300,7 @@ function SummaryCards({ summary }) {
         </div>
 
         <div className="summary-card voice-card">
-          <h3>🔊 Voice</h3>
+          <h3>Voice</h3>
           <div className="stat">
             <span className="stat-label">Pitch</span>
             <span className="stat-value">{summary.pitch}</span>
@@ -139,7 +318,7 @@ function SummaryCards({ summary }) {
         </div>
 
         <div className="summary-card text-card">
-          <h3>💬 Speech</h3>
+          <h3>Speech</h3>
           <div className="stat">
             <span className="stat-label">Words</span>
             <span className="stat-value">{summary.words}</span>
@@ -257,6 +436,8 @@ export default function ResultsPage({ sessionId, onBack }) {
 
       {results && (
         <>
+          <ScreeningGauge screening={results.screening} />
+          <EmotionTimeline timeline={results.emotion_timeline} />
           <SummaryCards summary={results.summary} />
 
           <div className="all-features">
@@ -282,14 +463,14 @@ export default function ResultsPage({ sessionId, onBack }) {
             <div className="warnings-box">
               <h3>Warnings</h3>
               {results.warnings.map((w, i) => (
-                <p key={i}>⚠️ {w}</p>
+                <p key={i}>⚠ {w}</p>
               ))}
             </div>
           )}
 
           <div className="disclaimer">
             This is a screening indicator, not a diagnosis. Please consult a
-            qualified mental health professional.
+            qualified mental health professional for assessment.
           </div>
         </>
       )}

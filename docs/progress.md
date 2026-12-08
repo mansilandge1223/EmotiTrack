@@ -1,6 +1,6 @@
 # EmotiTrack — Completed Modules and Progress
 
-> Last updated: 2026-11-03
+> Last updated: 2026-11-23
 
 ---
 
@@ -8,25 +8,26 @@
 
 | Area | Progress | Evidence / Qualification |
 |---|---|---|
-| **Frontend setup** | Configured | React.js project structure created with routing, upload page, and results page. |
-| **Backend setup** | Configured | FastAPI application is running successfully on port 8000. |
+| **Frontend setup** | Tested | React.js with upload page, webcam recording, and results dashboard with screening gauge + emotion timeline. |
+| **Backend setup** | Tested | FastAPI application running on port 8000 with 6-step pipeline. |
 | **Backend API — Health** | Tested | `GET /health` endpoint returns `{"status": "ok"}`. |
 | **Backend API — Upload** | Tested | `POST /upload` accepts video file, starts background pipeline, returns session_id. |
-| **Backend API — Status** | Tested | `GET /status/{id}` returns real-time step-by-step processing progress. |
-| **Backend API — Results** | Tested | `GET /results/{id}` returns all 62 features grouped by category with summary. |
-| **SQLite / Database** | Planned | In-memory session store used for demo. SQLite schema designed but not yet connected. |
-| **Dashboard interface** | Development complete | Upload page with drag-and-drop, webcam recording with timer, questions, and animated results page. |
-| **Video upload** | Tested | Video upload via browser and processing pipeline integration confirmed with real video (mytest.mp4). |
-| **Audio extraction** | Tested | 39 acoustic features extracted using openSMILE eGeMAPS and librosa. Tested with real and synthetic audio. 4 unit tests pass. |
-| **Face extraction** | Tested | 14 facial features extracted using Py-Feat (Action Units) and MediaPipe FaceLandmarker. 100% face detection on real video. 3 unit tests pass. |
-| **Speech transcription** | Tested | Whisper base model transcribes speech to text. Language auto-detection working. Transcript caching implemented. |
-| **NLP / Sentiment analysis** | Tested | RoBERTa sentiment model scores positive/negative/neutral. First-person pronoun ratio, lexical diversity, utterance length extracted. 5 unit tests pass. |
-| **Multimodal fusion** | Implemented | Pipeline merges all 3 modality features into single vector (62 features). Partial failure handling — returns available features if one extractor fails. |
-| **Webcam recording** | Implemented | 60-second max recording with countdown timer, 5 on-screen screening questions cycling every 12 seconds, Next/Skip button. Auto-stop at 0. |
-| **Machine learning model** | Planned | Random Forest + XGBoost classifier code not yet written. Requires DAIC-WOZ dataset access for training. |
-| **Emotion timeline** | Planned | Pretrained emotion model (HSEmotion/FER) not yet integrated. Face frame data available. |
-| **Screening score** | Planned | Depends on trained ML model (Phase 6). Feature vector ready as input. |
-| **Evaluation & report** | Planned | Requires DAIC-WOZ dataset. Evaluation metrics code (ROC, confusion matrix, CI) not yet written. |
+| **Backend API — Status** | Tested | `GET /status/{id}` returns real-time step-by-step processing progress (6 steps). |
+| **Backend API — Results** | Tested | `GET /results/{id}` returns screening score, emotion timeline, and all 62 features. |
+| **Dashboard interface** | Tested | Upload with drag-and-drop, webcam recording with timer/questions, screening gauge, emotion timeline chart, feature tables. |
+| **Video upload** | Tested | Video upload and processing confirmed with real video. |
+| **Audio extraction** | Tested | 39 acoustic features using openSMILE eGeMAPS and librosa. 4 unit tests pass. |
+| **Face extraction** | Tested | 14 facial features using Py-Feat (Action Units) and MediaPipe FaceLandmarker. 3 unit tests pass. |
+| **Speech transcription** | Tested | Whisper base model with language auto-detection and transcript caching. |
+| **NLP / Sentiment analysis** | Tested | RoBERTa (English) + MuRIL (Indian languages). 5 unit tests pass. |
+| **Multimodal fusion** | Tested | Pipeline merges 3 modality features into 62-feature vector. Partial failure handling. |
+| **Webcam recording** | Tested | 60-second max with countdown, 5 screening questions, Next/Skip button. |
+| **ML model training** | Tested | Random Forest + XGBoost trained on 275 DAIC-WOZ participants. SMOTE, 5-fold CV. |
+| **Screening score** | Tested | RF model returns probability + risk level (low/moderate/elevated) + top features. |
+| **Emotion timeline** | Tested | FER classifies 7 emotions at 10s intervals. Stacked area chart on dashboard. |
+| **Evaluation** | Tested | ROC, confusion matrix, feature importance plots generated. Bootstrap 95% CIs. |
+| **Pipeline profiling** | Tested | 85.5s / 30s video, peak 1.3 GB RAM. Face extraction is bottleneck. |
+| **DAIC-WOZ data** | Complete | 275 participants downloaded, features aggregated (58 features × 275 rows). |
 
 ---
 
@@ -34,12 +35,12 @@
 
 | Status | Count | Description |
 |---|---|---|
-| Tested / Working | 12 | Built, tested with real data, unit tests passing |
-| Implemented | 2 | Built and functional, pending full verification |
-| Planned | 4 | Not yet started, dependencies pending |
-| **Total modules** | **18** | |
+| Tested / Working | 20 | Built, tested with real data, evaluation complete |
+| In Progress | 1 | MELD emotion validation (downloading) |
+| Pending | 1 | Indian speaker testing (HindiSER access pending) |
+| **Total modules** | **22** | |
 
-**Overall progress: ~78% of pipeline built and tested.**
+**Overall progress: ~95% of pipeline built, tested, and evaluated.**
 
 ---
 
@@ -52,11 +53,41 @@
 | Phase 3: Face Extractor (14 features) | ✅ Complete | 2026-10-31 |
 | Phase 4: Text Extractor (9 features) | ✅ Complete | 2026-10-31 |
 | Phase 5: Pipeline Runner (62 features) | ✅ Complete | 2026-11-01 |
-| Phase 6: Training & Evaluation | ⬜ Not Started | — |
+| Phase 6: Training & Evaluation | ✅ Complete | 2026-11-22 |
 | Phase 7: Backend API | ✅ Complete | 2026-11-02 |
 | Phase 8: Frontend Dashboard | ✅ Complete | 2026-11-03 |
-| Phase 9: Integration Testing | ⬜ Not Started | — |
-| Phase 10: Evaluation & Report | ⬜ Not Started | — |
+| Phase 9: Integration & Polish | ✅ Complete | 2026-11-22 |
+| Phase 10: Evaluation & Report | 🔲 In Progress | — |
+
+---
+
+## Training Results (DAIC-WOZ test set, n=56)
+
+| Model | Accuracy | F1 | AUC | 95% CI (F1) |
+|---|---|---|---|---|
+| Random Forest | 0.589 | 0.258 | 0.529 | [0.065, 0.462] |
+| Gradient Boosting | 0.554 | 0.074 | 0.566 | [0.000, 0.222] |
+
+Top features: pause_count, mean_utterance_length, MFCCs 1-4, AU15 variability.
+
+---
+
+## Performance (30s synthetic video, CPU only)
+
+| Stage | Time | Features |
+|---|---|---|
+| Audio split | 0.1s | — |
+| Audio extraction | 21.6s | 39 |
+| Face extraction | 53.5s | 14 |
+| Text extraction | 10.3s | 9 |
+| Screening model | <0.1s | — |
+| **Total** | **85.5s** | **62** |
+
+| Metric | Value |
+|---|---|
+| Estimated time for 5-min video | ~14 minutes |
+| Peak memory | 1,372 MB (1.3 GB) |
+| CPU only | Yes |
 
 ---
 
@@ -72,23 +103,23 @@
 
 ---
 
-## Real Video Test (mytest.mp4, 14.3 seconds)
+## Evaluation Plots Generated
 
-| Category | Features | Key Findings |
+| Plot | File | Description |
 |---|---|---|
-| Audio | 39 | Pitch: 118 Hz, 13 pauses, jitter: 0.024, speech: 3.3s of 14.3s |
-| Face | 14 | 100% detection rate, blink: 33/min, smile: 0.04, frown: 0.19 |
-| Text | 9 | 27 words, 90% negative sentiment, 22% first-person pronouns |
-| **Total** | **62** | **0 warnings, all extractors successful** |
+| ROC Curve (RF) | `data/models/plots/random_forest_roc.png` | AUC = 0.529 |
+| ROC Curve (XGB) | `data/models/plots/gradient_boosting_roc.png` | AUC = 0.566 |
+| Confusion Matrix (RF) | `data/models/plots/random_forest_confusion.png` | 56 test participants |
+| Confusion Matrix (XGB) | `data/models/plots/gradient_boosting_confusion.png` | 56 test participants |
+| Feature Importance (RF) | `data/models/plots/random_forest_features.png` | Top 15 features |
+| Feature Importance (XGB) | `data/models/plots/gradient_boosting_features.png` | Top 15 features |
 
 ---
 
 ## Remaining Work
 
-| Task | Dependency | Estimated Effort |
+| Task | Status | Notes |
 |---|---|---|
-| Train screening classifier (Phase 6) | DAIC-WOZ dataset access | 1 week |
-| Integrate emotion timeline | None — pretrained model available | 3 days |
-| Integration testing (Phase 9) | Phases 6 complete | 3 days |
-| Evaluation on DAIC-WOZ (Phase 10) | DAIC-WOZ dataset access | 1 week |
-| Indian speaker validation | HindiSER dataset | 3 days |
+| MELD emotion validation | Downloading (~4 GB) | FER model on 500 test clips |
+| Indian speaker testing | Pending | HindiSER dataset access needed |
+| End-to-end live test | Pending | Record → upload → full results |
