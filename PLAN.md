@@ -256,7 +256,7 @@ Person answers prompts for 5 minutes
 > **Completed:** 2026-10-31
 
 - [x] 3.1 — Load video with OpenCV, sample every 3rd frame (`config.yaml: face.frame_skip`)
-- [x] 3.2 — Py-Feat v2: run Detectorv2 on each sampled frame via temp image files
+- [x] 3.2 — ~~Py-Feat v2 Detectorv2~~ → replaced (Dec 2026) by MediaPipe blendshapes mapped to FACS AUs ×5 (OpenFace 0–5 scale). Py-Feat 2.x needs torch ≥2.5 + torchcodec + shared FFmpeg and failed on Windows with WinError 127 (risk R2 fallback)
 - [x] 3.3 — AU summary stats: mean and std for AU04, AU06, AU12, AU15
 - [x] 3.4 — Total AU activity: mean of sum of all AU intensities across frames
 - [x] 3.5 — MediaPipe FaceLandmarker (Tasks API v1.2): run on sampled frames

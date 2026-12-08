@@ -23,3 +23,4 @@ data/transcripts/*.json
 data/uploads/
 # DAIC-WOZ derived data: participant IDs + PHQ-8 labels (licence forbids redistribution)
 data/features/daic_*.csv
+.deps-installed

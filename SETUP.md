@@ -1,5 +1,26 @@
 # EmotiTrack — Setup & Run Guide
 
+## Quick start (one command)
+
+Install **Python 3.11**, **Node.js 18+** and **ffmpeg** (Step 1–3 below), then in the project folder run:
+
+```
+python run.py
+```
+
+It checks the tools, creates `venv/`, installs every pinned Python package and the
+frontend packages (skipping anything already installed), then starts the backend and
+frontend and opens http://localhost:3000. Press **Ctrl+C** to stop.
+
+| Command | What it does |
+|---|---|
+| `python run.py` | install what is missing, then run |
+| `python run.py --setup` | install only |
+| `python run.py --no-install` | run only (fast start) |
+| `python run.py --no-venv` | use your current Python instead of `venv/` |
+
+The manual steps below do the same thing by hand.
+
 > Follow every step in order. Do not skip anything.
 > Total setup time: ~15 minutes + ~10 minutes for model downloads.
 

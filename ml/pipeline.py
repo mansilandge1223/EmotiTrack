@@ -131,6 +131,9 @@ def process_session(video_path: str) -> dict | None:
     else:
         warnings.append("No audio for text extraction")
 
+    # Speech rate needs both audio speech duration and transcript word count
+    audio.add_speech_rate(features)
+
     # Clean up temp audio
     if audio_path:
         Path(audio_path).unlink(missing_ok=True)

@@ -199,6 +199,8 @@ def _run_pipeline(session_id: str, video_path: str):
         all_features.update(audio_features)
         all_features.update(face_features)
         all_features.update(text_features)
+        from ml.extractors.audio import add_speech_rate
+        add_speech_rate(all_features)
 
         # Step 6: Screening model prediction
         session["current_step"] = 6

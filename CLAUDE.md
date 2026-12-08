@@ -23,7 +23,7 @@ Final year engineering project. Target: a working demo plus a measurable result 
 
 ```
 video.mp4
-   ├── video track → MediaPipe / Py-Feat → Action Units, head pose, blink rate
+   ├── video track → MediaPipe FaceLandmarker → AU estimates (blendshapes), head pose, blink rate
    └── audio track → openSMILE → pitch, pauses, loudness, jitter
                    → Whisper → transcript → MuRIL/RoBERTa → sentiment
                               ↓
@@ -40,7 +40,7 @@ Fusion is **late fusion** — each modality produces a score, then weighted aver
 ## Tech stack
 
 - Python 3.10+, no GPU required
-- OpenCV, MediaPipe, Py-Feat (OpenFace alternative that pip-installs)
+- OpenCV, MediaPipe FaceLandmarker (landmarks + blendshapes mapped to AUs; Py-Feat removed: its torchcodec dependency fails on Windows)
 - openSMILE (eGeMAPS feature set), librosa, ffmpeg
 - openai-whisper (base or small model only)
 - transformers (MuRIL / IndicBERT for Indian languages)

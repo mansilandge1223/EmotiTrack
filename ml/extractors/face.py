@@ -1,12 +1,16 @@
 """Face feature extractor. Extracts session-level facial features from video files.
 
-Uses Py-Feat for Action Unit detection and MediaPipe FaceLandmarker (Tasks API)
-for head pose, blink rate, and gaze direction.
+Uses MediaPipe FaceLandmarker (Tasks API) in a single pass for:
+- Action Unit estimates, from MediaPipe's 52 face blendshapes mapped to FACS AUs
+- head pose, blink rate, gaze direction and face-detection rate
+
+Blendshape scores (0-1) are multiplied by 5 so they sit on the same 0-5 scale as
+the OpenFace AU intensities (AUxx_r) used to train the screening model on DAIC-WOZ.
+They are approximations of AU intensity, not OpenFace/Py-Feat AU outputs.
 """
 
 import logging
 import math
-import tempfile
 import urllib.request
 from pathlib import Path
 
@@ -37,13 +41,32 @@ _POSE_LANDMARK_IDS = [1, 152, 263, 33, 287, 57]
 
 _TARGET_AUS = ["AU04", "AU06", "AU12", "AU15"]
 
+# FACS Action Unit -> MediaPipe blendshape names (averaged). Covers the 17
+# intensity AUs that OpenFace reports, so total activity matches training.
+_AU_BLENDSHAPES = {
+    "AU01": ["browInnerUp"],
+    "AU02": ["browOuterUpLeft", "browOuterUpRight"],
+    "AU04": ["browDownLeft", "browDownRight"],
+    "AU05": ["eyeWideLeft", "eyeWideRight"],
+    "AU06": ["cheekSquintLeft", "cheekSquintRight"],
+    "AU07": ["eyeSquintLeft", "eyeSquintRight"],
+    "AU09": ["noseSneerLeft", "noseSneerRight"],
+    "AU10": ["mouthUpperUpLeft", "mouthUpperUpRight"],
+    "AU12": ["mouthSmileLeft", "mouthSmileRight"],
+    "AU14": ["mouthDimpleLeft", "mouthDimpleRight"],
+    "AU15": ["mouthFrownLeft", "mouthFrownRight"],
+    "AU17": ["mouthShrugLower"],
+    "AU20": ["mouthStretchLeft", "mouthStretchRight"],
+    "AU23": ["mouthPressLeft", "mouthPressRight"],
+    "AU25": ["jawOpen"],
+    "AU26": ["jawOpen"],
+    "AU45": ["eyeBlinkLeft", "eyeBlinkRight"],
+}
+_AU_SCALE = 5.0  # blendshape 0-1  ->  OpenFace AU intensity 0-5
+
 # Model file path for MediaPipe FaceLandmarker
 _FACE_LANDMARKER_MODEL = Path("data/models/face_landmarker.task")
 _FACE_LANDMARKER_URL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
-
-# Lazy globals
-_pyfeat_detector = None
-
 
 def _ensure_landmarker_model() -> str:
     """Download the FaceLandmarker model if not present."""
@@ -53,16 +76,6 @@ def _ensure_landmarker_model() -> str:
         urllib.request.urlretrieve(_FACE_LANDMARKER_URL, str(_FACE_LANDMARKER_MODEL))
         logger.info("FaceLandmarker model downloaded to %s", _FACE_LANDMARKER_MODEL)
     return str(_FACE_LANDMARKER_MODEL)
-
-
-def _get_pyfeat_detector():
-    """Lazy-load Py-Feat detector."""
-    global _pyfeat_detector
-    if _pyfeat_detector is None:
-        from feat import Detectorv2
-        _pyfeat_detector = Detectorv2()
-        _pyfeat_detector.eval()
-    return _pyfeat_detector
 
 
 def _eye_aspect_ratio(landmarks, eye_indices, w, h) -> float:
@@ -111,49 +124,8 @@ def _iris_center(landmarks, iris_indices, w, h) -> tuple[float, float]:
     return float(np.mean(xs)), float(np.mean(ys))
 
 
-def _extract_au_features(frames: list[np.ndarray]) -> dict[str, float]:
-    """Extract Action Unit features from frames using Py-Feat."""
-    detector = _get_pyfeat_detector()
-    all_aus = {au: [] for au in _TARGET_AUS}
-    all_au_sums = []
-
-    for frame in frames:
-        tmp = tempfile.NamedTemporaryFile(suffix=".jpg", delete=False)
-        tmp_path = tmp.name
-        tmp.close()
-        try:
-            cv2.imwrite(tmp_path, frame)
-            result = detector.detect(tmp_path, data_type="image", progress_bar=False)
-
-            if result is not None and len(result) > 0:
-                au_cols = [c for c in result.columns if c.startswith("AU")]
-                row = result.iloc[0]
-
-                for au in _TARGET_AUS:
-                    if au in result.columns and not np.isnan(row[au]):
-                        all_aus[au].append(float(row[au]))
-
-                au_values = [float(row[c]) for c in au_cols if not np.isnan(row[c])]
-                if au_values:
-                    all_au_sums.append(sum(au_values))
-        except Exception as e:
-            logger.debug("Py-Feat failed on frame: %s", e)
-        finally:
-            Path(tmp_path).unlink(missing_ok=True)
-
-    features = {}
-    for au in _TARGET_AUS:
-        au_lower = au.lower()
-        vals = all_aus[au]
-        features[f"face_{au_lower}_mean"] = float(np.mean(vals)) if vals else 0.0
-        features[f"face_{au_lower}_std"] = float(np.std(vals)) if vals else 0.0
-
-    features["face_au_total_activity"] = float(np.mean(all_au_sums)) if all_au_sums else 0.0
-    return features
-
-
 def _extract_mediapipe_features(frames: list[np.ndarray], fps: float) -> dict[str, float]:
-    """Extract head pose, blink rate, and gaze using MediaPipe FaceLandmarker."""
+    """Extract AU estimates, head pose, blink rate and gaze in one MediaPipe pass."""
     model_path = _ensure_landmarker_model()
 
     BaseOptions = mp.tasks.BaseOptions
@@ -162,13 +134,14 @@ def _extract_mediapipe_features(frames: list[np.ndarray], fps: float) -> dict[st
 
     options = FaceLandmarkerOptions(
         base_options=BaseOptions(model_asset_path=model_path),
-        output_face_blendshapes=False,
+        output_face_blendshapes=True,
         num_faces=1,
     )
 
     poses = []
     ear_values = []
     gaze_positions = []
+    au_values = {au: [] for au in _AU_BLENDSHAPES}
     face_detected = 0
     total_frames = len(frames)
 
@@ -184,6 +157,14 @@ def _extract_mediapipe_features(frames: list[np.ndarray], fps: float) -> dict[st
 
             face_detected += 1
             landmarks = result.face_landmarks[0]
+
+            # Action Unit estimates from blendshapes
+            if result.face_blendshapes:
+                scores = {c.category_name: c.score for c in result.face_blendshapes[0]}
+                for au, names in _AU_BLENDSHAPES.items():
+                    vals = [scores[n] for n in names if n in scores]
+                    if vals:
+                        au_values[au].append(float(np.mean(vals)) * _AU_SCALE)
 
             # Head pose
             pose = _estimate_head_pose(landmarks, w, h)
@@ -250,6 +231,18 @@ def _extract_mediapipe_features(frames: list[np.ndarray], fps: float) -> dict[st
     else:
         features["face_gaze_direction_variance"] = 0.0
 
+    # Action Units (same names and 0-5 scale as the DAIC-WOZ training features)
+    for au in _TARGET_AUS:
+        vals = au_values[au]
+        features[f"face_{au.lower()}_mean"] = float(np.mean(vals)) if vals else 0.0
+        features[f"face_{au.lower()}_std"] = float(np.std(vals)) if vals else 0.0
+    n = min(len(v) for v in au_values.values())
+    if n:
+        totals = np.sum([v[:n] for v in au_values.values()], axis=0)
+        features["face_au_total_activity"] = float(np.mean(totals))
+    else:
+        features["face_au_total_activity"] = 0.0
+
     return features
 
 
@@ -294,15 +287,12 @@ def extract(path: str) -> dict[str, float] | None:
     logger.info("Processing %d frames (every %d from %d total) from %s",
                 len(frames), frame_skip, frame_idx, path)
 
-    features = {}
-
-    # MediaPipe features
-    mp_features = _extract_mediapipe_features(frames, fps)
-    features.update(mp_features)
-
-    # Py-Feat AU features
-    au_features = _extract_au_features(frames)
-    features.update(au_features)
+    features: dict[str, float] = {}
+    try:
+        features.update(_extract_mediapipe_features(frames, fps))
+    except Exception as e:
+        logger.error("Face feature extraction failed for %s: %s", path, e)
+        return None
 
     logger.info("Extracted %d face features (detection rate: %.1f%%)",
                 len(features), features.get("face_detection_rate", 0) * 100)

@@ -17,7 +17,7 @@
 | **Dashboard interface** | Tested | Upload with drag-and-drop, webcam recording with timer/questions, screening gauge, emotion timeline chart, feature tables. |
 | **Video upload** | Tested | Video upload and processing confirmed with real video. |
 | **Audio extraction** | Tested | 39 acoustic features using openSMILE eGeMAPS and librosa. 4 unit tests pass. |
-| **Face extraction** | Tested | 14 facial features using Py-Feat (Action Units) and MediaPipe FaceLandmarker. 3 unit tests pass. |
+| **Face extraction** | Tested | 14 facial features using MediaPipe FaceLandmarker (landmarks + blendshapes mapped to Action Units). 3 unit tests pass. |
 | **Speech transcription** | Tested | Whisper base model with language auto-detection and transcript caching. |
 | **NLP / Sentiment analysis** | Tested | RoBERTa (English) + MuRIL (Indian languages). 5 unit tests pass. |
 | **Multimodal fusion** | Tested | Pipeline merges 3 modality features into 62-feature vector. Partial failure handling. |

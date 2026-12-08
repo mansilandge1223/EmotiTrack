@@ -110,7 +110,7 @@ Mental health screening in India relies almost entirely on self-report questionn
 | 1. Capture | Webcam / file upload | .mp4 video | — |
 | 2. Split | ffmpeg | Separate .wav audio | 0.1s |
 | 3. Voice analysis | openSMILE + librosa | 39 audio features | 21.6s |
-| 4. Face analysis | Py-Feat + MediaPipe | 14 face features | 53.5s |
+| 4. Face analysis | MediaPipe (landmarks + blendshape AUs) | 14 face features | 53.5s |
 | 5. Transcription | Whisper + RoBERTa/MuRIL | 9 text features | 10.3s |
 | 6. Emotion detection | FER | 7 emotion scores per 10s segment | ~2s |
 | 7. Screening model | Random Forest (.joblib) | Risk probability + level | <0.1s |
@@ -184,7 +184,7 @@ cd frontend && npm install && cd ..
 |---|---|---|
 | `opencv-python` | Video frame extraction | ~40 MB |
 | `mediapipe` | Face landmarks, head pose, blinks | ~30 MB |
-| `py-feat` | Action Unit detection (FACS) | ~100 MB |
+| `mediapipe` | Face landmarks + blendshapes (AU estimates) | ~4 MB model |
 | `opensmile` | Acoustic features (eGeMAPS) | ~15 MB |
 | `openai-whisper` | Speech transcription | ~150 MB (base model) |
 | `transformers` | Sentiment analysis (RoBERTa/MuRIL) | ~500 MB |
@@ -349,7 +349,7 @@ EmotiTrack/
 ├── ml/
 │   ├── extractors/
 │   │   ├── audio.py            # openSMILE + librosa (39 features)
-│   │   ├── face.py             # Py-Feat + MediaPipe (14 features)
+│   │   ├── face.py             # MediaPipe landmarks + blendshape AUs (14 features)
 │   │   └── text.py             # Whisper + RoBERTa/MuRIL (9 features)
 │   ├── fusion.py               # Screening model inference + late fusion
 │   ├── pipeline.py             # Orchestrates all extractors

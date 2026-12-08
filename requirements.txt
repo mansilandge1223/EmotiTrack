@@ -1,26 +1,43 @@
-opencv-python==4.10.0.84
-mediapipe==0.10.14
-opensmile==2.5.0
-openai-whisper==20231117
-torch==2.3.1
-transformers==4.41.2
-scikit-learn==1.5.0
-pandas==2.2.2
+# EmotiTrack - Python dependencies (CPU only, Python 3.11)
+# Versions are the exact set tested together on Windows 11 / Python 3.11.9.
+# Install with:  python run.py --setup   (or: pip install -r requirements.txt)
+
+# --- Face (MediaPipe FaceLandmarker: landmarks + blendshape AUs) ---
+opencv-python==4.11.0.86
+mediapipe==1.2.0
+
+# --- Audio ---
+opensmile==2.6.0
+librosa==0.11.0
+
+# --- Speech-to-text and language models (CPU) ---
+torch==2.2.2
+torchvision==0.17.2
+openai-whisper==20250625
+transformers==5.22.1
+
+# --- Emotion timeline (pretrained FER; needs TensorFlow, CPU) ---
+fer==25.10.3
+facenet-pytorch==2.6.0
+tensorflow==2.18.0
+
+# --- Screening classifier and evaluation ---
+scikit-learn==1.5.2
+imbalanced-learn==0.14.2
+pandas==2.2.3
 numpy==1.26.4
-librosa==0.10.2
-fastapi==0.111.0
-uvicorn==0.30.1
-matplotlib==3.9.0
-py-feat==0.6.3
-xgboost==2.0.3
-pyyaml==6.0.1
-tqdm==4.66.4
-python-multipart==0.0.9
-aiofiles==23.2.1
-sqlalchemy==2.0.30
-httpx==0.27.0
 joblib==1.4.2
-soundfile==0.12.1
-fer==22.5.1
-imbalanced-learn==0.12.3
-psutil==5.9.8
+matplotlib==3.9.2
+
+# --- Backend API ---
+fastapi==0.162.0
+uvicorn==0.54.0
+python-multipart==0.0.33
+
+# --- Utilities ---
+pyyaml==6.0.2
+tqdm==4.67.1
+psutil==6.1.0
+
+# --- Tests ---
+pytest==8.0.2

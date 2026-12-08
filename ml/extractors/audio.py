@@ -114,81 +114,92 @@ def _pause_features(segments: list[dict]) -> dict[str, float]:
     return {
         "audio_pause_count": float(len(pauses)),
         "audio_pause_mean_duration": float(np.mean(pause_durations)) if pause_durations else 0.0,
+        "audio_pause_max_duration": float(np.max(pause_durations)) if pause_durations else 0.0,
+        # Share of the session that is silence (DAIC-WOZ: 1 - speaking time / session time)
+        "audio_pause_ratio": pause_total / total_duration if total_duration > 0 else 0.0,
         "audio_pause_to_speech_ratio": pause_total / speech_duration if speech_duration > 0 else 0.0,
         "audio_speech_duration": speech_duration,
         "audio_total_duration": total_duration,
     }
 
 
-def _speech_rate(transcript: str | None, speech_duration: float) -> dict[str, float]:
-    """Compute words per minute from transcript and speech duration."""
-    if transcript is None or speech_duration <= 0:
-        return {"audio_speech_rate_wpm": 0.0}
+def add_speech_rate(features: dict[str, float]) -> None:
+    """Add speech-rate features once audio and text features are merged.
 
-    word_count = len(transcript.split())
-    wpm = word_count / (speech_duration / 60.0)
-    return {"audio_speech_rate_wpm": float(wpm)}
+    audio_speech_rate     = words per second of speech (training definition)
+    audio_speech_rate_wpm = the same rate in words per minute (shown on the dashboard)
+    """
+    words = features.get("text_word_count")
+    speech = features.get("audio_speech_duration")
+    if words is None or speech is None:
+        return
+    rate = float(words / speech) if speech > 0 else 0.0
+    features["audio_speech_rate"] = rate
+    features["audio_speech_rate_wpm"] = rate * 60.0
 
 
-def _pitch_features(y: np.ndarray, sr: int) -> dict[str, float]:
-    """Extract F0 (pitch) features using librosa pyin."""
+_EGEMAPS_ZERO = {
+    "audio_pitch_mean": 0.0, "audio_pitch_std": 0.0, "audio_pitch_range": 0.0,
+    "audio_f0_mean": 0.0, "audio_f0_std": 0.0, "audio_f0_range": 0.0,
+    "audio_loudness_mean": 0.0, "audio_loudness_std": 0.0,
+    "audio_jitter": 0.0, "audio_shimmer": 0.0,
+    "audio_spectral_flux_mean": 0.0, "audio_alpha_ratio_mean": 0.0, "audio_hammarberg_mean": 0.0,
+}
+_smile = None
+
+
+def _egemaps_features(path: str) -> tuple[dict[str, float], dict[str, float]]:
+    """Frame-level eGeMAPS (openSMILE), aggregated exactly as ml/aggregate_daic.py does
+    for the DAIC-WOZ training data.
+
+    Returns (features, mfcc_1_to_4) where mfcc_1_to_4 overrides librosa MFCC 1-4.
+    """
+    global _smile
     try:
-        f0, voiced_flag, _ = librosa.pyin(
-            y, fmin=librosa.note_to_hz("C2"), fmax=librosa.note_to_hz("C7"), sr=sr
-        )
-        f0_voiced = f0[voiced_flag] if voiced_flag is not None else f0[~np.isnan(f0)]
-
-        if len(f0_voiced) == 0:
-            return {"audio_f0_mean": 0.0, "audio_f0_std": 0.0, "audio_f0_range": 0.0}
-
-        return {
-            "audio_f0_mean": float(np.mean(f0_voiced)),
-            "audio_f0_std": float(np.std(f0_voiced)),
-            "audio_f0_range": float(np.ptp(f0_voiced)),
-        }
-    except Exception as e:
-        logger.warning("Pitch extraction failed: %s", e)
-        return {"audio_f0_mean": 0.0, "audio_f0_std": 0.0, "audio_f0_range": 0.0}
-
-
-def _loudness_features(y: np.ndarray) -> dict[str, float]:
-    """Extract RMS loudness features."""
-    rms = librosa.feature.rms(y=y)[0]
-    return {
-        "audio_loudness_mean": float(np.mean(rms)),
-        "audio_loudness_std": float(np.std(rms)),
-    }
-
-
-def _opensmile_features(path: str) -> dict[str, float]:
-    """Extract jitter and shimmer using openSMILE eGeMAPS."""
-    try:
-        smile = opensmile.Smile(
-            feature_set=opensmile.FeatureSet.eGeMAPSv02,
-            feature_level=opensmile.FeatureLevel.Functionals,
-        )
-        df = smile.process_file(path)
-
-        features = {}
-
-        # Map openSMILE feature names to our naming convention
-        jitter_cols = [c for c in df.columns if "jitter" in c.lower()]
-        shimmer_cols = [c for c in df.columns if "shimmer" in c.lower()]
-
-        if jitter_cols:
-            features["audio_jitter"] = float(df[jitter_cols[0]].iloc[0])
-        else:
-            features["audio_jitter"] = 0.0
-
-        if shimmer_cols:
-            features["audio_shimmer"] = float(df[shimmer_cols[0]].iloc[0])
-        else:
-            features["audio_shimmer"] = 0.0
-
-        return features
+        if _smile is None:
+            _smile = opensmile.Smile(
+                feature_set=opensmile.FeatureSet.eGeMAPSv02,
+                feature_level=opensmile.FeatureLevel.LowLevelDescriptors,
+            )
+        df = _smile.process_file(path)
     except Exception as e:
         logger.warning("openSMILE extraction failed: %s", e)
-        return {"audio_jitter": 0.0, "audio_shimmer": 0.0}
+        return dict(_EGEMAPS_ZERO), {}
+
+    f = dict(_EGEMAPS_ZERO)
+
+    # Pitch: F0 in semitones from 27.5 Hz, voiced frames only
+    st = df["F0semitoneFrom27.5Hz_sma3nz"].astype(float)
+    st = st[st > 0]
+    if len(st):
+        f["audio_pitch_mean"] = float(st.mean())
+        f["audio_pitch_std"] = float(st.std()) if len(st) > 1 else 0.0
+        f["audio_pitch_range"] = float(st.max() - st.min())
+        hz = 27.5 * np.power(2.0, st / 12.0)  # same frames in Hz, for the dashboard
+        f["audio_f0_mean"] = float(hz.mean())
+        f["audio_f0_std"] = float(hz.std()) if len(hz) > 1 else 0.0
+        f["audio_f0_range"] = float(hz.max() - hz.min())
+
+    loud = df["Loudness_sma3"].astype(float)
+    f["audio_loudness_mean"] = float(loud.mean())
+    f["audio_loudness_std"] = float(loud.std()) if len(loud) > 1 else 0.0
+
+    for col, name in [("jitterLocal_sma3nz", "audio_jitter"), ("shimmerLocaldB_sma3nz", "audio_shimmer")]:
+        v = df[col].astype(float)
+        v = v[v > 0]
+        f[name] = float(v.mean()) if len(v) else 0.0
+
+    for col, name in [("spectralFlux_sma3", "audio_spectral_flux_mean"),
+                      ("alphaRatio_sma3", "audio_alpha_ratio_mean"),
+                      ("hammarbergIndex_sma3", "audio_hammarberg_mean")]:
+        f[name] = float(df[col].astype(float).mean())
+
+    mfcc = {}
+    for i in range(1, 5):
+        v = df[f"mfcc{i}_sma3"].astype(float)
+        mfcc[f"audio_mfcc_{i:02d}_mean"] = float(v.mean())
+        mfcc[f"audio_mfcc_{i:02d}_std"] = float(v.std()) if len(v) > 1 else 0.0
+    return f, mfcc
 
 
 def _mfcc_features(y: np.ndarray, sr: int) -> dict[str, float]:
@@ -236,20 +247,22 @@ def extract(path: str, transcript: str | None = None) -> dict[str, float] | None
     pause_feats = _pause_features(segments)
     features.update(pause_feats)
 
-    # Speech rate
-    features.update(_speech_rate(transcript, pause_feats["audio_speech_duration"]))
+    # Pitch, loudness, jitter, shimmer, spectral balance (openSMILE eGeMAPS, as in training)
+    egemaps, mfcc_1_4 = _egemaps_features(path)
+    features.update(egemaps)
 
-    # Pitch
-    features.update(_pitch_features(y, sr))
-
-    # Loudness
-    features.update(_loudness_features(y))
-
-    # Jitter and shimmer via openSMILE
-    features.update(_opensmile_features(path))
-
-    # MFCCs
+    # MFCC 1-13 from librosa; 1-4 replaced by eGeMAPS MFCCs to match the training data
     features.update(_mfcc_features(y, sr))
+    features.update(mfcc_1_4)
+
+    # Speech rate needs the transcript word count; filled in by add_speech_rate()
+    features["audio_speech_rate"] = 0.0
+    features["audio_speech_rate_wpm"] = 0.0
+    if transcript is not None:
+        tmp = {**features, "text_word_count": float(len(transcript.split()))}
+        add_speech_rate(tmp)
+        features["audio_speech_rate"] = tmp["audio_speech_rate"]
+        features["audio_speech_rate_wpm"] = tmp["audio_speech_rate_wpm"]
 
     logger.info("Extracted %d audio features from %s", len(features), path)
     return features
