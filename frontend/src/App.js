@@ -26,8 +26,9 @@ export default function App() {
           <p className="eyebrow">DEMO DASHBOARD</p>
           <h1>Emotion &amp; Mental State Detection</h1>
           <p className="subtitle">
-            Upload a video or record from your webcam. The system extracts 62
-            features from face, voice, and speech in real-time.
+            Upload a video or record from your webcam. The system extracts 71
+            features from face, voice and speech, then shows an emotion
+            timeline and a screening indicator.
           </p>
           <UploadPage onSessionStart={handleUploadStart} />
           <p className="note">

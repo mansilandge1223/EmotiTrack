@@ -8,6 +8,8 @@ mediapipe==1.2.0
 
 # --- Audio ---
 opensmile==2.6.0
+audformat==1.4.3        # pulled in by opensmile
+pyarrow==19.0.1         # pulled in by audformat; pyarrow 20+ needs NumPy 2, we pin NumPy 1.26.4
 librosa==0.11.0
 
 # --- Speech-to-text and language models (CPU) ---
